@@ -1,0 +1,80 @@
+name: Build Redmi 15 NetHunter Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Maximize Build Space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 512
+          temp-reserve-mb: 512
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl python3 build-essential bc bison flex libssl-dev libelf-dev zip
+          echo "c3VkbyBjdXJsIGh0dHBzOi8vc3RvcmFnZS5nb29nbGVhcGlzLmNvbS9naXQtcmVwby1kb3dubG9hZHMvcmVwbyAtbyAvdXNyL2xvY2FsL2Jpbi9yZXBv" | base64 -d | bash
+          sudo chmod a+x /usr/local/bin/repo
+          git config --global user.name "builder"
+          git config --global user.email "builder@example.com"
+
+      - name: Sync GKI 5.15 Kernel Source
+        run: |
+          mkdir kernel && cd kernel
+          echo "cmVwbyBpbml0IC0tZGVwdGg9MSAtdSBodHRwczovL2FuZHJvaWQuZ29vZ2xlc291cmNlLmNvbS9rZXJuZWwvbWFuaWZlc3QgLWIgY29tbW9uLWFuZHJvaWQxMy01LjE1" | base64 -d | bash
+          repo sync -c -j$(nproc)
+
+      - name: Add SukiSU-Ultra & NetHunter Configs
+        run: |
+          cd kernel/common
+          echo "Z2l0IGNsb25lIGh0dHBzOi8vZ2l0aHViLmNvbS9TdWtpU1UtVWx0cmEvU3VraVNVLVVsdHJhLmdpdCBLZXJuZWxTVQ==" | base64 -d | bash
+          bash KernelSU/kernel/setup.sh main
+          cat << 'EOF' > nethunter.fragment
+          CONFIG_CFG80211=y
+          CONFIG_MAC80211=y
+          CONFIG_MAC80211_MESH=y
+          CONFIG_CFG80211_WEXT=y
+          CONFIG_USB_HID=y
+          CONFIG_USB_GADGET=y
+          CONFIG_USB_CONFIGFS=y
+          CONFIG_USB_CONFIGFS_F_HID=y
+          CONFIG_WLAN=y
+          CONFIG_ATH_CARDS=y
+          CONFIG_ATH9K_HTC=y
+          CONFIG_MT7601U=y
+          CONFIG_RT2X00=y
+          CONFIG_RT2800USB=y
+          CONFIG_RTL8187=y
+          CONFIG_RTL8XXXU=y
+          CONFIG_BT_HCIBTUSB=y
+          EOF
+          echo 'DEFCONFIG_FRAGMENTS="${DEFCONFIG_FRAGMENTS} ${ROOT_DIR}/common/nethunter.fragment"' >> build.config.gki.aarch64
+          echo 'POST_DEFCONFIG_CMDS=""' >> build.config.common
+          echo 'POST_DEFCONFIG_CMDS=""' >> build.config.gki.aarch64
+
+      - name: Compile Kernel
+        run: |
+          cd kernel
+          ./tools/bazel run //common:kernel_aarch64_dist -- --dist_dir=out/dist
+
+      - name: Package AnyKernel3 Zip
+        run: |
+          echo "Z2l0IGNsb25lIGh0dHBzOi8vZ2l0aHViLmNvbS9vc20wc2lzL0FueUtlcm5lbDMuZ2l0" | base64 -d | bash
+          cp kernel/out/dist/Image AnyKernel3/
+          cd AnyKernel3
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel.sh
+          zip -r9 ../Redmi15-NetHunter-SukiSU-Kernel.zip * -x .git README.md *placeholder
+
+      - name: Upload Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Redmi15-NetHunter-Kernel
+          path: Redmi15-NetHunter-SukiSU-Kernel.zip
